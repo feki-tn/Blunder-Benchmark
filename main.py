@@ -7,6 +7,8 @@
 
 
 from PyQt6 import QtCore, QtGui, QtWidgets
+import json
+import os
 
 
 class Ui_BlunderBenchmark(object):
@@ -32,7 +34,20 @@ class Ui_BlunderBenchmark(object):
         self.benchmark.setObjectName("benchmark")
         self.gridLayout.addWidget(self.benchmark, 2, 0, 1, 2)
 
+        # Store the main window reference for event handling
+        self.main_window = BlunderBenchmark
+        self.maze_data = []  # Store loaded maze data
+        
+        # Set up the list model
+        self.list_model = QtCore.QStringListModel()
+        self.list.setModel(self.list_model)
+
         self.retranslateUi(BlunderBenchmark)
+        
+        # Connect signals
+        self.browse.clicked.connect(self.browse_json_file)
+        self.path.textChanged.connect(self.load_json_from_path)
+        
         QtCore.QMetaObject.connectSlotsByName(BlunderBenchmark)
 
     def retranslateUi(self, BlunderBenchmark):
@@ -40,6 +55,120 @@ class Ui_BlunderBenchmark(object):
         BlunderBenchmark.setWindowTitle(_translate("BlunderBenchmark", "Blunder Benchmark"))
         self.browse.setText(_translate("BlunderBenchmark", "Browse"))
         self.benchmark.setText(_translate("BlunderBenchmark", "Benchmark"))
+
+    def browse_json_file(self):
+        """Open file dialog to select JSON file"""
+        file_path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self.main_window,
+            "Select JSON File",
+            "",
+            "JSON Files (*.json);;All Files (*)"
+        )
+        
+        if file_path:
+            self.path.setText(file_path)
+            # The textChanged signal will trigger load_json_from_path
+
+    def load_json_from_path(self):
+        """Load JSON file from the path in the text field"""
+        file_path = self.path.text().strip()
+        
+        if not file_path:
+            self.clear_list()
+            return
+            
+        if not os.path.exists(file_path):
+            if file_path:  # Only show error if path is not empty
+                self.show_error("File not found", f"The file '{file_path}' does not exist.")
+            self.clear_list()
+            return
+            
+        if not file_path.lower().endswith('.json'):
+            self.show_error("Invalid file type", "Please select a JSON file (.json)")
+            self.clear_list()
+            return
+            
+        self.load_json_file(file_path)
+
+    def load_json_file(self, file_path):
+        """Load and parse JSON file"""
+        try:
+            with open(file_path, 'r', encoding='utf-8') as file:
+                data = json.load(file)
+                
+            if not isinstance(data, list):
+                self.show_error("Invalid JSON format", "JSON file must contain an array of maze objects.")
+                self.clear_list()
+                return
+                
+            # Validate maze data structure
+            maze_names = []
+            valid_mazes = []
+            
+            for i, maze in enumerate(data):
+                if not isinstance(maze, dict):
+                    self.show_error("Invalid maze format", f"Maze at index {i} is not a valid object.")
+                    self.clear_list()
+                    return
+                    
+                if 'name' not in maze:
+                    self.show_error("Missing maze name", f"Maze at index {i} is missing a 'name' field.")
+                    self.clear_list()
+                    return
+                    
+                # Additional validation for required fields
+                required_fields = ['cols', 'rows', 'maze']
+                for field in required_fields:
+                    if field not in maze:
+                        self.show_error("Invalid maze format", f"Maze '{maze['name']}' is missing required field '{field}'.")
+                        self.clear_list()
+                        return
+                
+                maze_names.append(str(maze['name']))
+                valid_mazes.append(maze)
+            
+            # Update the list with maze names
+            self.maze_data = valid_mazes
+            self.list_model.setStringList(maze_names)
+            
+            # Show success message in status (if you want to add a status bar later)
+            print(f"Successfully loaded {len(maze_names)} mazes from {file_path}")
+            
+        except json.JSONDecodeError as e:
+            self.show_error("JSON Parse Error", f"Invalid JSON format:\n{str(e)}")
+            self.clear_list()
+        except FileNotFoundError:
+            self.show_error("File Error", f"Could not find file: {file_path}")
+            self.clear_list()
+        except PermissionError:
+            self.show_error("Permission Error", f"Permission denied reading file: {file_path}")
+            self.clear_list()
+        except Exception as e:
+            self.show_error("Unexpected Error", f"An unexpected error occurred:\n{str(e)}")
+            self.clear_list()
+
+    def clear_list(self):
+        """Clear the list and maze data"""
+        self.maze_data = []
+        self.list_model.setStringList([])
+
+    def show_error(self, title, message):
+        """Show error message dialog"""
+        msg_box = QtWidgets.QMessageBox()
+        msg_box.setIcon(QtWidgets.QMessageBox.Icon.Critical)
+        msg_box.setWindowTitle(title)
+        msg_box.setText(message)
+        msg_box.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Ok)
+        msg_box.exec()
+
+    def get_selected_maze(self):
+        """Get the currently selected maze data"""
+        selection = self.list.selectionModel().selectedIndexes()
+        if selection:
+            index = selection[0].row()
+            if 0 <= index < len(self.maze_data):
+                return self.maze_data[index]
+        return None
 
 
 if __name__ == "__main__":
